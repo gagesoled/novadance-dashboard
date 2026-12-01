@@ -265,9 +265,11 @@ footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
     badge.innerHTML = badgeIcon;
     badge.append(document.createTextNode(ok ? "Ties to BEPOS" : `Off BEPOS by ${usd2.format(recon.gap_received || 0)}`));
     const updated = new Date(D.updated);
+    const gtSnaps = GT && GT.snapshots ? GT.snapshots.filter(sn => sn.et_date === GT.date) : [];
+    const gtPart = !GT ? "" : gtSnaps.length ? ` · Giving Tuesday reading as of ${gtSnaps.at(-1).et_label}` : " · Giving Tuesday readings hourly today";
     app.append($("header", { class: "top" },
       $("div", {}, $("h1", { text: D.event + " fundraising" }),
-        $("div", { class: "sub", text: `Updated ${updated.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })} ET · data through ${fmtDay(through)} · source: BEPOS Team Report` })),
+        $("div", { class: "sub", text: `Updated ${updated.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })} ET · daily data through ${fmtDay(through)}${gtPart} · source: BEPOS Team Report` })),
       badge));
 
     // ---------- tabs ----------
