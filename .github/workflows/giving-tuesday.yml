@@ -1,0 +1,59 @@
+name: Giving Tuesday hourly
+
+on:
+  schedule:
+    # Giving Tuesday 2026 only. GitHub cron is UTC; EST = UTC-5.
+    # 05:50-23:50 UTC Dec 1 = 12:50 AM-6:50 PM ET Dec 1;
+    # 00:50-04:50 UTC Dec 2 = 7:50-11:50 PM ET Dec 1.
+    - cron: "50 5-23 1 12 *"
+    - cron: "50 0-4 2 12 *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: bepos-sync
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Pull BEPOS all-time total
+        env:
+          BEPOS_EMAIL: ${{ secrets.BEPOS_EMAIL }}
+          BEPOS_PASSWORD: ${{ secrets.BEPOS_PASSWORD }}
+        run: python gt_snapshot.py
+      - name: Commit snapshot
+        run: |
+          git config user.name "novadance-sync-bot"
+          git config user.email "novadance-sync-bot@users.noreply.github.com"
+          git add data/gt_snapshots.csv site/giving_tuesday.json
+          if git diff --cached --quiet; then
+            echo "No changes since last run."
+          else
+            git commit -m "Giving Tuesday snapshot $(TZ=America/New_York date '+%Y-%m-%d %H:%M %Z')"
+            git push
+          fi
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+  deploy:
+    needs: snapshot
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
