@@ -679,7 +679,7 @@ footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
       const { lyStep, pts } = gtChartData;
       const W = Math.max(280, gtPlot.clientWidth), H = 260, m = { l: 52, r: 12, t: 12, b: 26 };
       const iw = W - m.l - m.r, ih = H - m.t - m.b;
-      const x0 = 0, x1 = 24;
+      const x0 = 8, x1 = 24; // chart day starts at 8 AM ET, not midnight
       const yMax = niceMax(Math.max(lyStep.at(-1)[1], pts.length ? pts.at(-1).cum : 0, 1));
       const X = h => m.l + (h - x0) / (x1 - x0) * iw, Y = v => m.t + ih - v / yMax * ih;
       const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Giving Tuesday cumulative raised today versus last year's pace" });
@@ -687,7 +687,7 @@ footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
         svg.append(s("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: v === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1, "shape-rendering": "crispEdges" }));
         const t = s("text", { x: m.l - 6, y: Y(v) + 4, "text-anchor": "end" }); t.textContent = compact(v); svg.append(t);
       }
-      for (let h = 0; h <= 24; h += 3) {
+      for (const h of [8, 12, 16, 20, 24]) {
         const t = s("text", { x: X(h), y: H - 6, "text-anchor": "middle" }); t.textContent = fmtHour(h); svg.append(t);
       }
       let d = "";
@@ -753,7 +753,7 @@ footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
         kpi("Projected final at LY pace", projected ? usd0.format(projected) : "—", projected ? `vs LY final ${usd0.format(GT.ly_total)} (${projected >= GT.ly_total ? "+" : ""}${Math.round((projected / GT.ly_total - 1) * 100)}%)` : "Needs a reading past 8 AM"),
         kpi("New supporters today", latest && latest.sup != null ? int.format(latest.sup) : "—", latest ? `as of ${latest.label}` : ""));
       gtPlot = $("div", { class: "plot" });
-      gtChartData = { lyStep: [[0, 0], ...B.map((b, i) => [b.end_hour, lyCum[i]])], pts };
+      gtChartData = { lyStep: B.map((b, i) => [b.end_hour, lyCum[i]]), pts };
       gtCard.replaceChildren(head, kpis, gtPlot, $("div", { class: "sub", style: "margin-top:8px", text: GT.footer_note }));
       drawGTChart();
       // hour-by-hour table (same layout as the pacing sheet)
