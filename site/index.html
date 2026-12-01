@@ -671,7 +671,8 @@ footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
     // ---------- giving tuesday ----------
     const gtCard = $("div", { class: "card" });
     const gtTableCard = $("div", { class: "card", style: "margin-top:12px" });
-    panelGT.append(gtCard, gtTableCard);
+    const gtTeamCard = $("div", { class: "card", style: "margin-top:12px" });
+    panelGT.append(gtCard, gtTableCard, gtTeamCard);
     let gtPlot = null, gtChartData = null;
     function drawGTChart() {
       if (!gtPlot || !gtChartData) return;
@@ -728,6 +729,7 @@ footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
       if (!GT) {
         gtCard.replaceChildren($("h2", { text: "Giving Tuesday" }), $("div", { class: "sub", text: "Pacing data has not been published yet. It appears here on Giving Tuesday, Dec 1, 2026." }));
         gtTableCard.replaceChildren();
+        gtTeamCard.replaceChildren();
         return;
       }
       const B = GT.buckets;
@@ -789,6 +791,36 @@ footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
           $("thead", {}, $("tr", {}, ...["Hour (ET)", "LY gifts", "LY $", "LY running", "LY % of total", "Today this hour", "Today running", "Ahead / (Behind)", "Note"].map(h => $("th", { text: h })))),
           body)));
       if (projected) gtTableCard.append($("div", { class: "sub", style: "margin-top:10px", text: `Projected final at LY pace: ${usd0.format(projected)} — latest running total ÷ last year's share raised by ${fmtHour(cmp.hour)} (${(cmp.pct * 100).toFixed(1)}%).` }));
+      // per-team breakdown for today, from the latest snapshot
+      if (GT.team_today && GT.team_today.length && latest) {
+        const rows = [...GT.team_today].sort((a, b) => b.today - a.today);
+        const sumToday = rows.reduce((a, r) => a + r.today, 0);
+        const unassigned = Math.round((latest.cum - sumToday) * 100) / 100;
+        const tbody = $("tbody");
+        for (const r of rows) {
+          const info = teamInfo.get(r.team);
+          tbody.append($("tr", {},
+            $("td", { text: info ? info.display : r.team }),
+            $("td", { text: usd0.format(r.today) }),
+            $("td", { text: latest.cum > 0 ? (r.today / latest.cum * 100).toFixed(1) + "%" : "–" }),
+            $("td", { text: r.supporters == null ? "–" : int.format(r.supporters) }),
+            $("td", { text: usd0.format(r.total) })));
+        }
+        tbody.append($("tr", { class: "total" },
+          $("td", { text: "All teams" }),
+          $("td", { text: usd0.format(latest.cum) }),
+          $("td", { text: "100%" }),
+          $("td", { text: latest.sup != null ? int.format(latest.sup) : "–" }),
+          $("td", { text: usd0.format(latest.total) })));
+        gtTeamCard.replaceChildren(
+          $("div", { class: "chart-head" }, $("div", {}, $("h2", { text: "By team today" }),
+            $("div", { class: "sub", text: `Raised on Giving Tuesday by team, as of ${latest.label}.${Math.abs(unassigned) >= 1 ? ` Includes ${usd0.format(unassigned)} not assigned to a team.` : ""}` }))),
+          $("div", { class: "tbl-wrap" }, $("table", {},
+            $("thead", {}, $("tr", {}, ...["Team", "Raised today", "Share", "New supporters", "All-time total"].map(h => $("th", { text: h })))),
+            tbody)));
+      } else {
+        gtTeamCard.replaceChildren();
+      }
     }
 
     app.append($("footer", { text: `Team-level totals only. Pulled daily from the BEPOS Team Report (${D.eventtag}) using running totals from ${fmtDay(D.season_start)}, so days add up exactly to the BEPOS all-time figure.` }));

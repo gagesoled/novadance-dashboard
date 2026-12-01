@@ -143,7 +143,10 @@ team for Nov 3, 2026.
   Each run pulls just the all-time BEPOS total, appends it to
   `data/gt_snapshots.csv`, and rewrites `site/giving_tuesday.json`.
   Today's cumulative = snapshot total − baseline, where the baseline is
-  the all-time total through Nov 30 from `site/data.json`.
+  the all-time total through Nov 30 from `site/data.json`. Each run also
+  writes `team_today` (each team's today total: current all-time minus its
+  pre-Dec 1 baseline from `data.json`'s daily rows), which the tab renders
+  as the "By team today" table.
 - `gt_snapshot.py` refuses to record snapshots outside Dec 1, 2026
   (00:00 ET to Dec 2, 06:00 ET), so the workflow is inert after the day;
   delete the workflow file whenever convenient.
