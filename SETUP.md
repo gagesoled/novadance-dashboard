@@ -129,6 +129,25 @@ team for Nov 3, 2026.
   line in `.github/workflows/daily-sync.yml`
   (`0 17,23 * * *` = 12:00 PM and 6:00 PM Eastern).
 
+## Giving Tuesday (Dec 1, 2026)
+
+- The site's Giving Tuesday tab compares today's hourly pace with last
+  year's (Dec 2, 2025, $35,832.10 incl. next-day spillover), using the
+  pacing sheet's math: today's running total starts at $0, ahead/behind is
+  vs. last year's running total at the same hour, and the projected final
+  is the latest running total divided by last year's share raised by that
+  hour.
+- Last year's hourly buckets live in `config/giving_tuesday.json`.
+- `.github/workflows/giving-tuesday.yml` runs `gt_snapshot.py` at :50 past
+  every Eastern hour on Dec 1 only (cron dates are pinned to Dec 1/2 UTC).
+  Each run pulls just the all-time BEPOS total, appends it to
+  `data/gt_snapshots.csv`, and rewrites `site/giving_tuesday.json`.
+  Today's cumulative = snapshot total − baseline, where the baseline is
+  the all-time total through Nov 30 from `site/data.json`.
+- `gt_snapshot.py` refuses to record snapshots outside Dec 1, 2026
+  (00:00 ET to Dec 2, 06:00 ET), so the workflow is inert after the day;
+  delete the workflow file whenever convenient.
+
 ## Goal: the data-sheet total
 
 `event_goal` in `config/settings.json` is $1,067,466.20, the sum of

@@ -26,11 +26,13 @@
   --track: #cde2fb;
   --hover: rgba(11,11,11,0.04);
   --cal-zero: #f2d8d5;
+  --bad: #c62f24; --bad-text: #b3261e;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --cal-zero: #47241f;
+    --bad: #f2705f; --bad-text: #f2705f;
     --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7;
     --muted: #898781; --grid: #2c2c2a; --axis: #383835;
     --border: rgba(255,255,255,0.10);
@@ -44,6 +46,7 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --cal-zero: #47241f;
+  --bad: #f2705f; --bad-text: #f2705f;
   --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7;
   --muted: #898781; --grid: #2c2c2a; --axis: #383835;
   --border: rgba(255,255,255,0.10);
@@ -140,6 +143,9 @@ tfoot td { font-weight: 600; border-top: 1px solid var(--axis); border-bottom: n
 .cal .wlab { font-size: 10px; color: var(--muted); text-align: right; padding-right: 2px; line-height: 13px; }
 .cal-detail { margin-top: 10px; font-size: 13px; color: var(--ink-2); min-height: 20px; }
 .cal-detail b { color: var(--ink); font-weight: 600; }
+.gt-ahead { color: var(--good-text); font-weight: 600; }
+.gt-behind { color: var(--bad-text); font-weight: 600; }
+tr.gt-now td { background: var(--hover); }
 footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
 @media (max-width: 900px) {
   .hero-row, .charts { grid-template-columns: minmax(0,1fr); }
@@ -196,23 +202,27 @@ footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
   const fmtDay = iso => { const [y, m, d] = iso.split("-").map(Number); return `${MONTHS[m-1]} ${d}, ${y}`; };
   const fmtMonth = ym => { const [y, m] = ym.split("-").map(Number); return `${MONTHS[m-1]} ${String(y).slice(2)}`; };
   const fmtMonthLong = ym => { const [y, m] = ym.split("-").map(Number); return `${MONTHS[m-1]} ${y}`; };
+  const fmtHour = h => { if (h === 24) return "12 AM"; const hh = h % 12 === 0 ? 12 : h % 12; return `${hh} ${h < 12 ? "AM" : "PM"}`; };
   const daysIn = ym => { const [y, m] = ym.split("-").map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
   const addMonth = ym => { let [y, m] = ym.split("-").map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, "0")}`; };
 
   async function load() {
     const inline = document.getElementById("inline-data").textContent.trim();
-    if (inline) return JSON.parse(inline);
+    if (inline) return { D: JSON.parse(inline), GT: null };
     const r = await fetch("data.json", { cache: "no-store" });
     if (!r.ok) throw new Error("data.json " + r.status);
-    return r.json();
+    const D = await r.json();
+    let GT = null;
+    try { const g = await fetch("giving_tuesday.json", { cache: "no-store" }); if (g.ok) GT = await g.json(); } catch (e) { /* GT tab shows a placeholder */ }
+    return { D, GT };
   }
 
-  load().then(render).catch(err => {
+  load().then(({ D, GT }) => render(D, GT)).catch(err => {
     const app = document.getElementById("app");
     app.replaceChildren($("div", { class: "empty", text: "No data yet. Run the daily sync once (Actions → Daily BEPOS sync → Run workflow). (" + err.message + ")" }));
   });
 
-  function render(D) {
+  function render(D, GT) {
     const app = document.getElementById("app");
     app.replaceChildren();
     document.title = D.event + " Fundraising";
@@ -263,18 +273,24 @@ footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
     // ---------- tabs ----------
     const panelOverview = $("div", {});
     const panelCalendar = $("div", { hidden: "" });
+    const panelGT = $("div", { hidden: "" });
     const btnOverview = $("button", { class: "tabbtn", type: "button", role: "tab", "aria-selected": "true", text: "Overview" });
     const btnCalendar = $("button", { class: "tabbtn", type: "button", role: "tab", "aria-selected": "false", text: "Calendar" });
-    const showTab = cal => {
-      panelOverview.hidden = cal;
-      panelCalendar.hidden = !cal;
-      btnOverview.setAttribute("aria-selected", String(!cal));
-      btnCalendar.setAttribute("aria-selected", String(cal));
-      if (!cal) { drawCum(); drawMon(); }
+    const btnGT = $("button", { class: "tabbtn", type: "button", role: "tab", "aria-selected": "false", text: "Giving Tuesday" });
+    const showTab = which => {
+      panelOverview.hidden = which !== "overview";
+      panelCalendar.hidden = which !== "calendar";
+      panelGT.hidden = which !== "gt";
+      btnOverview.setAttribute("aria-selected", String(which === "overview"));
+      btnCalendar.setAttribute("aria-selected", String(which === "calendar"));
+      btnGT.setAttribute("aria-selected", String(which === "gt"));
+      if (which === "overview") { drawCum(); drawMon(); }
+      if (which === "gt") drawGTChart();
     };
-    btnOverview.addEventListener("click", () => showTab(false));
-    btnCalendar.addEventListener("click", () => showTab(true));
-    app.append($("div", { class: "tabs", role: "tablist" }, btnOverview, btnCalendar), panelOverview, panelCalendar);
+    btnOverview.addEventListener("click", () => showTab("overview"));
+    btnCalendar.addEventListener("click", () => showTab("calendar"));
+    btnGT.addEventListener("click", () => showTab("gt"));
+    app.append($("div", { class: "tabs", role: "tablist" }, btnOverview, btnCalendar, btnGT), panelOverview, panelCalendar, panelGT);
 
     // ---------- hero + KPIs ----------
     const hero = $("div", { class: "card hero" },
@@ -650,10 +666,133 @@ footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
         detail, legend);
     }
 
+    // ---------- giving tuesday ----------
+    const gtCard = $("div", { class: "card" });
+    const gtTableCard = $("div", { class: "card", style: "margin-top:12px" });
+    panelGT.append(gtCard, gtTableCard);
+    let gtPlot = null, gtChartData = null;
+    function drawGTChart() {
+      if (!gtPlot || !gtChartData) return;
+      const { lyStep, pts } = gtChartData;
+      const W = Math.max(280, gtPlot.clientWidth), H = 260, m = { l: 52, r: 12, t: 12, b: 26 };
+      const iw = W - m.l - m.r, ih = H - m.t - m.b;
+      const x0 = 0, x1 = 24;
+      const yMax = niceMax(Math.max(lyStep.at(-1)[1], pts.length ? pts.at(-1).cum : 0, 1));
+      const X = h => m.l + (h - x0) / (x1 - x0) * iw, Y = v => m.t + ih - v / yMax * ih;
+      const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Giving Tuesday cumulative raised today versus last year's pace" });
+      for (const v of ticks(yMax)) {
+        svg.append(s("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: v === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1, "shape-rendering": "crispEdges" }));
+        const t = s("text", { x: m.l - 6, y: Y(v) + 4, "text-anchor": "end" }); t.textContent = compact(v); svg.append(t);
+      }
+      for (let h = 0; h <= 24; h += 3) {
+        const t = s("text", { x: X(h), y: H - 6, "text-anchor": "middle" }); t.textContent = fmtHour(h); svg.append(t);
+      }
+      let d = "";
+      lyStep.forEach(([h, v], i) => { d += i === 0 ? `M${X(h).toFixed(1)},${Y(v).toFixed(1)}` : `H${X(h).toFixed(1)}V${Y(v).toFixed(1)}`; });
+      svg.append(s("path", { d, fill: "none", stroke: "var(--goal)", "stroke-width": 2, opacity: 0.55, "stroke-linejoin": "round" }));
+      if (pts.length) {
+        const line = pts.map((p, i) => (i ? "L" : "M") + X(p.h).toFixed(1) + "," + Y(p.cum).toFixed(1)).join("");
+        svg.append(s("path", { d: line, fill: "none", stroke: "var(--series-1)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+        for (const p of pts) svg.append(s("circle", { cx: X(p.h), cy: Y(p.cum), r: 3, fill: "var(--series-1)", stroke: "var(--surface)", "stroke-width": 1.5 }));
+        const last = pts.at(-1);
+        const lbl = s("text", { x: Math.min(X(last.h) + 8, W - m.r - 4), y: Y(last.cum) - 8, "text-anchor": X(last.h) > W - 110 ? "end" : "start", style: "fill:var(--ink);font-weight:600" });
+        lbl.textContent = compact(last.cum); svg.append(lbl);
+      }
+      const tip = $("div", { class: "tip" });
+      const xh = s("line", { y1: m.t, y2: m.t + ih, stroke: "var(--axis)", "stroke-width": 1, opacity: 0 });
+      svg.append(xh);
+      const hit = s("rect", { x: m.l, y: m.t, width: iw, height: ih, fill: "transparent" });
+      svg.append(hit);
+      const lyAt = h => { let v = 0; for (const [hh, vv] of lyStep) if (hh <= h) v = vv; return v; };
+      const todayAt = h => { let p = null; for (const q of pts) if (q.h <= h) p = q; return p; };
+      const show = h => {
+        h = Math.max(x0, Math.min(x1, h));
+        const px = X(h); xh.setAttribute("x1", px); xh.setAttribute("x2", px); xh.setAttribute("opacity", 1);
+        const ly = lyAt(h), tp = todayAt(h);
+        const rows = [$("div", { class: "t-date", text: tp ? `Reading ${tp.label}` : `By ${fmtHour(Math.floor(h))}` }),
+          tipRow("var(--series-1)", "Today", tp ? usd0.format(tp.cum) : "no reading yet"),
+          tipRow("var(--goal)", "Last year", usd0.format(ly))];
+        if (tp) rows.push(tipRow(null, tp.cum >= ly ? "Ahead by" : "Behind by", usd0.format(Math.abs(tp.cum - ly))));
+        tip.replaceChildren(...rows);
+        tip.style.opacity = 1;
+        const tw = tip.offsetWidth; tip.style.left = Math.max(0, Math.min(W - tw, px + 12 - (px > W / 2 ? tw + 24 : 0))) + "px"; tip.style.top = "8px";
+      };
+      const hide = () => { tip.style.opacity = 0; xh.setAttribute("opacity", 0); };
+      hit.addEventListener("pointermove", e => { const r = svg.getBoundingClientRect(); show(x0 + ((e.clientX - r.left) * (W / r.width) - m.l) / iw * (x1 - x0)); });
+      hit.addEventListener("pointerleave", hide);
+      gtPlot.replaceChildren(svg, tip);
+    }
+    function drawGT() {
+      if (!GT) {
+        gtCard.replaceChildren($("h2", { text: "Giving Tuesday" }), $("div", { class: "sub", text: "Pacing data has not been published yet. It appears here on Giving Tuesday, Dec 1, 2026." }));
+        gtTableCard.replaceChildren();
+        return;
+      }
+      const B = GT.buckets;
+      const lyCum = []; let acc = 0;
+      for (const b of B) { acc = Math.round((acc + b.amount) * 100) / 100; lyCum.push(acc); }
+      const snaps = (GT.snapshots || []).filter(sn => sn.et_date === GT.date);
+      const pts = snaps.map(sn => ({ h: sn.et_hour, label: sn.et_label, cum: Math.round((sn.received - GT.baseline_received) * 100) / 100, sup: GT.baseline_supporters == null ? null : sn.supporters - GT.baseline_supporters, total: sn.received }));
+      const latest = pts.at(-1) || null;
+      let cmpIdx = -1;
+      if (latest) B.forEach((b, i) => { if (b.end_hour <= latest.h) cmpIdx = i; });
+      const cmp = cmpIdx >= 0 ? { cum: lyCum[cmpIdx], pct: lyCum[cmpIdx] / GT.ly_total, hour: B[cmpIdx].end_hour } : null;
+      const ahead = latest && cmp ? latest.cum - cmp.cum : null;
+      const projected = latest && cmp && cmp.pct > 0 ? latest.cum / cmp.pct : null;
+      const head = $("div", { class: "chart-head" },
+        $("div", {}, $("h2", { text: `Giving Tuesday — ${fmtDay(GT.date)}` }),
+          $("div", { class: "sub", text: `Hourly pace vs last year (${fmtDay(GT.ly_date)}: ${usd0.format(GT.ly_total)} incl. next-day spillover). Readings refresh hourly today.` })),
+        $("div", { class: "legend" }, legendLine("var(--series-1)", "Today"), legendLine("var(--goal)", "Last year")));
+      const kpis = $("div", { class: "kpis", style: "margin-top:4px" },
+        kpi("Raised today", latest ? usd0.format(latest.cum) : "—", latest ? `as of ${latest.label} · site total ${usd0.format(latest.total)}` : "Waiting for the first hourly reading"),
+        kpi(cmp ? `vs last year at ${fmtHour(cmp.hour)}` : "vs last year", ahead == null ? "—" : `${ahead >= 0 ? "+" : "−"}${usd0.format(Math.abs(ahead))}`, ahead == null ? "" : ahead >= 0 ? "Ahead of last year's pace" : "Behind last year's pace"),
+        kpi("Projected final at LY pace", projected ? usd0.format(projected) : "—", projected ? `vs LY final ${usd0.format(GT.ly_total)} (${projected >= GT.ly_total ? "+" : ""}${Math.round((projected / GT.ly_total - 1) * 100)}%)` : "Needs a reading past 8 AM"),
+        kpi("New supporters today", latest && latest.sup != null ? int.format(latest.sup) : "—", latest ? `as of ${latest.label}` : ""));
+      gtPlot = $("div", { class: "plot" });
+      gtChartData = { lyStep: [[0, 0], ...B.map((b, i) => [b.end_hour, lyCum[i]])], pts };
+      gtCard.replaceChildren(head, kpis, gtPlot, $("div", { class: "sub", style: "margin-top:8px", text: GT.footer_note }));
+      drawGTChart();
+      // hour-by-hour table (same layout as the pacing sheet)
+      const runAt = endHour => { let p = null; for (const q of pts) if (q.h <= endHour) p = q; return p; };
+      const nowIdx = latest ? B.findIndex(b => b.end_hour > latest.h) : -1;
+      const body = $("tbody");
+      let prevEntered = null;
+      B.forEach((b, i) => {
+        const p = runAt(b.end_hour);
+        const running = p ? p.cum : null;
+        const thisHour = running != null ? running - (prevEntered ?? 0) : null;
+        if (running != null) prevEntered = running;
+        const diff = running != null ? running - lyCum[i] : null;
+        const note = [b.note, i === nowIdx && latest ? `reading as of ${latest.label}` : ""].filter(Boolean).join(" · ");
+        body.append($("tr", i === nowIdx ? { class: "gt-now" } : {},
+          $("td", { text: b.label }),
+          $("td", { text: int.format(b.donations) }),
+          $("td", { text: usd0.format(b.amount) }),
+          $("td", { text: usd0.format(lyCum[i]) }),
+          $("td", { text: (lyCum[i] / GT.ly_total * 100).toFixed(1) + "%" }),
+          $("td", { text: thisHour != null ? usd0.format(thisHour) : "–" }),
+          $("td", { text: running != null ? usd0.format(running) : "–" }),
+          diff != null ? $("td", { class: diff >= 0 ? "gt-ahead" : "gt-behind", text: `${diff >= 0 ? "+" : "−"}${usd0.format(Math.abs(diff))}` }) : $("td", { text: "–" }),
+          $("td", { class: "aff", text: note })));
+      });
+      const sp = GT.spillover;
+      body.append($("tr", {},
+        $("td", { text: sp.label }), $("td", { text: int.format(sp.donations) }), $("td", { text: usd0.format(sp.amount) }),
+        $("td", { text: usd0.format(GT.ly_total) }), $("td", { text: "100.0%" }),
+        $("td", { text: "–" }), $("td", { text: "–" }), $("td", { text: "–" }), $("td", { class: "aff", text: sp.note })));
+      gtTableCard.replaceChildren(
+        $("div", { class: "chart-head" }, $("div", {}, $("h2", { text: "Hour by hour" }),
+          $("div", { class: "sub", text: "Today's running total is the B+ site total minus the pre-Giving-Tuesday baseline; readings are taken hourly." }))),
+        $("div", { class: "tbl-wrap" }, $("table", {},
+          $("thead", {}, $("tr", {}, ...["Hour (ET)", "LY gifts", "LY $", "LY running", "LY % of total", "Today this hour", "Today running", "Ahead / (Behind)", "Note"].map(h => $("th", { text: h })))),
+          body)));
+      if (projected) gtTableCard.append($("div", { class: "sub", style: "margin-top:10px", text: `Projected final at LY pace: ${usd0.format(projected)} — latest running total ÷ last year's share raised by ${fmtHour(cmp.hour)} (${(cmp.pct * 100).toFixed(1)}%).` }));
+    }
+
     app.append($("footer", { text: `Team-level totals only. Pulled daily from the BEPOS Team Report (${D.eventtag}) using running totals from ${fmtDay(D.season_start)}, so days add up exactly to the BEPOS all-time figure.` }));
 
-    drawCum(); drawMon(); drawTeams(); drawCalendar();
-    let raf; window.addEventListener("resize", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (!panelOverview.hidden) { drawCum(); drawMon(); } }); });
+    drawCum(); drawMon(); drawTeams(); drawCalendar(); drawGT();
+    let raf; window.addEventListener("resize", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (!panelOverview.hidden) { drawCum(); drawMon(); } if (!panelGT.hidden) drawGTChart(); }); });
   }
 })();
 </script>
